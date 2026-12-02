@@ -274,46 +274,6 @@ const MemberFormFields: React.FC<MemberFormFieldsProps> = ({
           </div>
         </div>
       </div>
-
-      {/* ── 本年度資料區塊 ──────────────────────────────────── */}
-      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-        <h3 className="mb-4 text-sm font-semibold text-gray-700">本年度資料</h3>
-
-        <div className="space-y-4">
-          <fieldset>
-            <legend className="mb-2 text-sm font-medium text-gray-700">本年度紀念品</legend>
-            <div className="flex gap-6">
-              <label className="inline-flex items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="souvenir"
-                  checked={data.souvenirReceived === true}
-                  onChange={() => onChange('souvenirReceived', true)}
-                />
-                已領取
-              </label>
-              <label className="inline-flex items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="souvenir"
-                  checked={data.souvenirReceived === false}
-                  onChange={() => onChange('souvenirReceived', false)}
-                />
-                未領取
-              </label>
-            </div>
-          </fieldset>
-
-          <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">紀念品領取日期</label>
-            <MemberDatePicker
-              value={data.souvenirReceiveDate}
-              onChange={v => onChange('souvenirReceiveDate', v)}
-              placeholder="請選擇日期（選填）"
-            />
-          </div>
-        </div>
-      </div>
     </>
   );
 };

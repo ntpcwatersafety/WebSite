@@ -184,8 +184,6 @@ const MemberDetail: React.FC<{ member: MemberProfile; years: string[]; onEdit: (
     ['緊急聯絡人', m.emergencyContactName],
     ['緊急聯絡人電話', m.emergencyContactPhone],
     ['關係', m.emergencyContactRelation],
-    ['本年度紀念品', m.souvenirReceived ? '已領取' : '未領取'],
-    ['紀念品領取日期', m.souvenirReceiveDate],
   ];
   return (
     <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-5">
@@ -559,19 +557,6 @@ const AdminMembers: React.FC = () => {
                   {RELATION_OPTIONS.map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
               </div>
-              {/* 本年度紀念品 */}
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-gray-600">本年度紀念品</label>
-                <select value={draft.souvenirReceived ? '已領取' : '未領取'} onChange={e => setField('souvenirReceived', e.target.value === '已領取')} className={inputCls}>
-                  <option>未領取</option>
-                  <option>已領取</option>
-                </select>
-              </div>
-              {/* 紀念品領取日期 */}
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-gray-600">紀念品領取日期</label>
-                <MemberDatePicker value={draft.souvenirReceiveDate} onChange={v => setField('souvenirReceiveDate', v)} placeholder="選填" />
-              </div>
             </div>
             {/* 年度紀錄 */}
             {schemaReady && (
@@ -624,7 +609,7 @@ const AdminMembers: React.FC = () => {
           <p className="mb-2 text-sm text-gray-500">共 {filtered.length} 位會員</p>
           {sortKey && (
             <p className="mb-2 text-xs text-blue-500">
-              依「{{'memberNo':'會員編號','name':'姓名','email':'Email','phone':'電話','identity':'身分','birthDate':'生日','emergencyContactName':'緊急聯絡人','souvenirReceived':'紀念品'}[sortKey]}」{sortDir === 'asc' ? '↑ 升冪' : '↓ 降冪'}排序
+              依「{{'memberNo':'會員編號','name':'姓名','email':'Email','phone':'電話','identity':'身分','birthDate':'生日','emergencyContactName':'緊急聯絡人'}[sortKey]}」{sortDir === 'asc' ? '↑ 升冪' : '↓ 降冪'}排序
               <button className="underline" onClick={() => setSortKey('')}>清除</button>
             </p>
           )}
@@ -640,7 +625,6 @@ const AdminMembers: React.FC = () => {
                     { key: 'identity',         label: '身分' },
                     { key: 'birthDate',        label: '生日(民國)' },
                     { key: 'emergencyContactName', label: '緊急聯絡人' },
-                    { key: 'souvenirReceived', label: '紀念品' },
                   ] as { key: keyof MemberProfile; label: string }[]).map(col => (
                     <th key={col.key}
                       className="cursor-pointer select-none whitespace-nowrap px-3 py-2 hover:text-gray-900"
@@ -662,7 +646,7 @@ const AdminMembers: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {sorted.length === 0 ? (
-                  <tr><td colSpan={10} className="py-8 text-center text-gray-400">尚無會員資料</td></tr>
+                  <tr><td colSpan={9} className="py-8 text-center text-gray-400">尚無會員資料</td></tr>
                 ) : sorted.map(m => (
                   <tr key={m.id} className="hover:bg-gray-50">
                     <td className="px-3 py-2 text-gray-600">{m.memberNo}</td>
@@ -676,11 +660,6 @@ const AdminMembers: React.FC = () => {
                     </td>
                     <td className="px-3 py-2 text-gray-600">{m.birthDate}</td>
                     <td className="px-3 py-2 text-gray-600">{m.emergencyContactName}</td>
-                    <td className="px-3 py-2">
-                      <span className={`rounded-full px-2 py-0.5 text-xs ${m.souvenirReceived ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                        {m.souvenirReceived ? '已領取' : '未領取'}
-                      </span>
-                    </td>
                     <td className="px-3 py-2">
                       <div className="flex gap-1">
                         <StatusBadge on={getYearRecord(m, filterYear).feePaid}>會費</StatusBadge>
