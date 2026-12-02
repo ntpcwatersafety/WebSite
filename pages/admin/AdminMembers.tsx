@@ -236,7 +236,7 @@ const MemberDetail: React.FC<{
                 <button key={field} type="button" disabled={savingYear} aria-pressed={on} onClick={() => onToggleYear(field)}
                   className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${on
                     ? 'border-green-600 bg-green-600 text-white hover:bg-green-700'
-                    : 'border-slate-300 bg-white text-gray-700 hover:bg-gray-50'}`}>
+                    : 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'}`}>
                   {on && <Check size={15} />}{label}
                 </button>
               );
