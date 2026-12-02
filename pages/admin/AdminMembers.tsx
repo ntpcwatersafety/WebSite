@@ -256,6 +256,8 @@ const AdminMembers: React.FC = () => {
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestIndex, setSuggestIndex] = useState(-1);
   const [filterYear, setFilterYear] = useState(String(Math.max(CURRENT_ROC_YEAR, FIRST_RECORD_YEAR)));
   const [filterFeePaid, setFilterFeePaid] = useState(false);
   const [filterGiftReceived, setFilterGiftReceived] = useState(false);
@@ -297,10 +299,11 @@ const AdminMembers: React.FC = () => {
   const recordYears = getRecordYears(members);
 
   const kw = keyword.trim().toLowerCase();
-  const filtered = members.filter(m => {
+  const yearFiltered = members.filter(m => {
     const record = getYearRecord(m, filterYear);
-    if (filterFeePaid && !record.feePaid) return false;
-    if (filterGiftReceived && !record.giftReceived) return false;
+    return (!filterFeePaid || record.feePaid) && (!filterGiftReceived || record.giftReceived);
+  });
+  const filtered = yearFiltered.filter(m => {
     if (!kw) return true;
     return (
       (m.memberNo || '').toLowerCase().includes(kw) ||
@@ -310,6 +313,34 @@ const AdminMembers: React.FC = () => {
       m.idNumber.toLowerCase().includes(kw)
     );
   });
+
+  // 姓名自動選單：同名只列一次，已輸入完整姓名且沒有其他選項時不顯示
+  const suggestions: string[] = kw
+    ? [...new Set<string>(yearFiltered.map(m => m.name))].filter(n => n.toLowerCase().includes(kw))
+    : [];
+  const showSuggestions = suggestOpen && suggestions.length > 0
+    && !(suggestions.length === 1 && suggestions[0].toLowerCase() === kw);
+
+  const pickSuggestion = (name: string) => {
+    setKeyword(name);
+    setSuggestOpen(false);
+    setSuggestIndex(-1);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // 注音等輸入法選字中，方向鍵與 Enter 交給輸入法
+    if (e.nativeEvent.isComposing || !showSuggestions) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = suggestions.length;
+      setSuggestIndex(i => e.key === 'ArrowDown' ? (i + 1) % n : (i <= 0 ? n - 1 : i - 1));
+    } else if (e.key === 'Enter' && suggestions[suggestIndex]) {
+      e.preventDefault();
+      pickSuggestion(suggestions[suggestIndex]);
+    } else if (e.key === 'Escape') {
+      setSuggestOpen(false);
+    }
+  };
 
   const isSearching = !!kw || filterFeePaid || filterGiftReceived;
   const onlyMatch = isSearching && filtered.length === 1 ? filtered[0] : null;
@@ -477,9 +508,27 @@ const AdminMembers: React.FC = () => {
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className="relative w-full max-w-xs">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={keyword} onChange={e => setKeyword(e.target.value)}
+        <input value={keyword} autoComplete="off"
+          role="combobox" aria-autocomplete="list" aria-expanded={showSuggestions} aria-controls="member-name-suggestions"
+          aria-activedescendant={showSuggestions && suggestIndex >= 0 ? `member-name-${suggestIndex}` : undefined}
+          onChange={e => { setKeyword(e.target.value); setSuggestOpen(true); setSuggestIndex(-1); }}
+          onKeyDown={handleSearchKeyDown}
+          onBlur={() => setSuggestOpen(false)}
           placeholder="搜尋會員編號、姓名、Email、電話…"
           className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm outline-none focus:border-cyan-500" />
+        {showSuggestions && (
+          <ul id="member-name-suggestions" role="listbox"
+            className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+            {suggestions.map((name, i) => (
+              <li key={name} id={`member-name-${i}`} role="option" aria-selected={i === suggestIndex}
+                ref={el => { if (i === suggestIndex) el?.scrollIntoView({ block: 'nearest' }); }}
+                onMouseDown={e => { e.preventDefault(); pickSuggestion(name); }}
+                className={`cursor-pointer px-3 py-1.5 text-sm text-gray-800 hover:bg-blue-50 ${i === suggestIndex ? 'bg-blue-100' : ''}`}>
+                {name}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
         <select value={filterYear} onChange={e => setFilterYear(e.target.value)} disabled={!schemaReady} aria-label="年度"
           className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm outline-none focus:border-cyan-500 disabled:opacity-50">
