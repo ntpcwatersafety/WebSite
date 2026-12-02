@@ -42,16 +42,16 @@ const EXCEL_HEADERS = [
 
 // ── 年度會費／會員禮 ──────────────────────────────────────────
 const CURRENT_ROC_YEAR = new Date().getFullYear() - 1911;
-const FIRST_RECORD_YEAR = 115;
+const FIRST_RECORD_YEAR = 116;
 const EMPTY_YEAR_RECORD: MemberYearRecord = { feePaid: false, giftReceived: false };
 
 const getYearRecord = (m: MemberProfile, year: string): MemberYearRecord =>
   ({ ...EMPTY_YEAR_RECORD, ...m.yearlyRecords?.[year] });
 
-// 115 年起到後年，加上資料中已有紀錄的其他年度
+// 116 年起到下年度（每年 1/1 自動增加），加上資料中已有紀錄的其他年度
 const getRecordYears = (members: MemberProfile[]): string[] => {
   const years = new Set<string>();
-  for (let y = FIRST_RECORD_YEAR; y <= CURRENT_ROC_YEAR + 2; y++) years.add(String(y));
+  for (let y = FIRST_RECORD_YEAR; y <= CURRENT_ROC_YEAR + 1; y++) years.add(String(y));
   members.forEach(m => Object.keys(m.yearlyRecords || {}).forEach(y => years.add(y)));
   return [...years].sort((a, b) => Number(a) - Number(b));
 };
@@ -236,7 +236,7 @@ const AdminMembers: React.FC = () => {
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
-  const [filterYear, setFilterYear] = useState(String(CURRENT_ROC_YEAR));
+  const [filterYear, setFilterYear] = useState(String(Math.max(CURRENT_ROC_YEAR, FIRST_RECORD_YEAR)));
   const [filterFeePaid, setFilterFeePaid] = useState(false);
   const [filterGiftReceived, setFilterGiftReceived] = useState(false);
   const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
