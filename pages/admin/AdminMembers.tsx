@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  Plus, Pencil, Trash2, Save, X, Download, Upload,
+  Check, Plus, Pencil, Trash2, Save, X, Download, Upload,
   RefreshCw, Search, FileSpreadsheet, ChevronUp, ChevronDown, ChevronsUpDown,
 } from 'lucide-react';
 import { MemberIdentity, MemberProfile, MemberYearRecord } from '../../types';
 import {
   adminCreateMember,
   adminDeleteMember,
+  adminSetYearField,
   adminUpdateMember,
   getAllMembers,
 } from '../../services/memberService';
@@ -170,7 +171,16 @@ const readExtraColumns = (
 };
 
 // ── 完整資料（唯讀）───────────────────────────────────────────
-const MemberDetail: React.FC<{ member: MemberProfile; years: string[]; onEdit: () => void }> = ({ member: m, years, onEdit }) => {
+const MemberDetail: React.FC<{
+  member: MemberProfile;
+  years: string[];
+  /** 快速按鈕對應的年度（上方選單所選） */
+  activeYear: string;
+  savingYear: boolean;
+  onToggleYear: (field: keyof MemberYearRecord) => void;
+  onEdit: () => void;
+}> = ({ member: m, years, activeYear, savingYear, onToggleYear, onEdit }) => {
+  const activeRecord = getYearRecord(m, activeYear);
   const fields: [string, string | undefined][] = [
     ['會員編號', m.memberNo],
     ['姓名', m.name],
@@ -202,9 +212,10 @@ const MemberDetail: React.FC<{ member: MemberProfile; years: string[]; onEdit: (
         ))}
       </dl>
       {m.yearlyRecords && (
-        <div className="mt-4 border-t border-slate-200 pt-3">
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-3">
+          <div>
           <p className="mb-2 text-xs font-medium text-gray-500">年度紀錄</p>
-          <div className="grid gap-2 md:grid-cols-3">
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
             {years.map(y => {
               const r = getYearRecord(m, y);
               return (
@@ -213,6 +224,21 @@ const MemberDetail: React.FC<{ member: MemberProfile; years: string[]; onEdit: (
                   <StatusBadge on={r.feePaid}>{r.feePaid ? '已繳會費' : '未繳會費'}</StatusBadge>
                   <StatusBadge on={r.giftReceived}>{r.giftReceived ? '已領會員禮' : '未領會員禮'}</StatusBadge>
                 </div>
+              );
+            })}
+          </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-gray-700">{activeYear}年</span>
+            {([['feePaid', '已繳費'], ['giftReceived', '已領取會員禮']] as const).map(([field, label]) => {
+              const on = activeRecord[field];
+              return (
+                <button key={field} type="button" disabled={savingYear} aria-pressed={on} onClick={() => onToggleYear(field)}
+                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50 ${on
+                    ? 'border-green-600 bg-green-600 text-white hover:bg-green-700'
+                    : 'border-slate-300 bg-white text-gray-700 hover:bg-gray-50'}`}>
+                  {on && <Check size={15} />}{label}
+                </button>
               );
             })}
           </div>
@@ -241,6 +267,7 @@ const AdminMembers: React.FC = () => {
   const [draft, setDraft] = useState<MemberProfile>(emptyProfile());
   const [initPassword, setInitPassword] = useState('');
   const [saving, setSaving] = useState(false);
+  const [savingYear, setSavingYear] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -341,6 +368,23 @@ const AdminMembers: React.FC = () => {
       showToast(err.message || '儲存失敗', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // 完整資料卡的快速按鈕：點選即存檔；取消時先確認，避免誤按
+  const handleToggleYear = async (m: MemberProfile, field: keyof MemberYearRecord) => {
+    const value = !getYearRecord(m, filterYear)[field];
+    const label = `${filterYear}年「${field === 'feePaid' ? '已繳費' : '已領取會員禮'}」`;
+    if (!value && !window.confirm(`確定要取消「${m.name}」的 ${label}？`)) return;
+    setSavingYear(true);
+    try {
+      const yearlyRecords = await adminSetYearField(m.id!, filterYear, field, value);
+      setMembers(prev => prev.map(x => x.id === m.id ? { ...x, yearlyRecords } : x));
+      showToast(`${m.name}：${value ? '已登記' : '已取消'} ${label}`, 'success');
+    } catch (err: any) {
+      showToast(err.message || '儲存失敗', 'error');
+    } finally {
+      setSavingYear(false);
     }
   };
 
@@ -598,7 +642,8 @@ const AdminMembers: React.FC = () => {
 
       {/* ── 搜尋到唯一一筆：直接顯示完整資料 ──── */}
       {!loading && !editorMode && onlyMatch && (
-        <MemberDetail member={onlyMatch} years={recordYears} onEdit={() => openEdit(onlyMatch)} />
+        <MemberDetail member={onlyMatch} years={recordYears} activeYear={filterYear} savingYear={savingYear}
+          onToggleYear={field => handleToggleYear(onlyMatch, field)} onEdit={() => openEdit(onlyMatch)} />
       )}
 
       {/* ── 列表 ──────────────────────────────── */}
@@ -654,7 +699,7 @@ const AdminMembers: React.FC = () => {
                     <td className="px-3 py-2 text-gray-600">{m.email}</td>
                     <td className="px-3 py-2 text-gray-600">{m.phone}</td>
                     <td className="px-3 py-2">
-                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                      <span className="whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
                         {IDENTITY_LABEL[m.identity] || m.identity}
                       </span>
                     </td>

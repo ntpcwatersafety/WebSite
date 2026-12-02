@@ -1,4 +1,4 @@
-import { MemberProfile, MemberSession } from '../types';
+import { MemberProfile, MemberSession, MemberYearRecord } from '../types';
 import { supabase } from './supabaseClient';
 
 const MEMBER_SESSION_KEY = 'member_session';
@@ -362,6 +362,36 @@ export const adminUpdateMember = async (
     .eq('id', id);
 
   if (error) throw error;
+};
+
+// ── 後台：只更新單一年度的會費／會員禮，回傳最新年度紀錄 ──────
+export const adminSetYearField = async (
+  id: string,
+  year: string,
+  field: keyof MemberYearRecord,
+  value: boolean
+): Promise<Record<string, MemberYearRecord>> => {
+  // 先讀最新資料再合併，避免覆蓋其他人剛存的年度紀錄
+  const { data, error } = await supabase
+    .from('water_members')
+    .select('yearly_records')
+    .eq('id', id)
+    .single();
+  if (error) throw error;
+
+  const records: Record<string, MemberYearRecord> = data.yearly_records || {};
+  const updated = {
+    ...records,
+    [year]: { feePaid: false, giftReceived: false, ...records[year], [field]: value },
+  };
+
+  const { error: updateError } = await supabase
+    .from('water_members')
+    .update({ yearly_records: updated, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  if (updateError) throw updateError;
+
+  return updated;
 };
 
 // ── 後台：刪除會員 ────────────────────────────────────────────
