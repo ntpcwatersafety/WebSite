@@ -61,8 +61,6 @@ const rowToProfile = (row: any): MemberProfile => ({
   emergencyContactName: row.emergency_contact_name || '',
   emergencyContactPhone: row.emergency_contact_phone || '',
   emergencyContactRelation: row.emergency_contact_relation || '',
-  souvenirReceived: row.souvenir_received ?? false,
-  souvenirReceiveDate: row.souvenir_receive_date || '',
   createdAt: row.created_at,
 });
 
@@ -117,8 +115,6 @@ export const registerMember = async (
     emergency_contact_name: profile.emergencyContactName.trim(),
     emergency_contact_phone: profile.emergencyContactPhone.trim(),
     emergency_contact_relation: profile.emergencyContactRelation.trim(),
-    souvenir_received: profile.souvenirReceived,
-    souvenir_receive_date: profile.souvenirReceiveDate,
   }).select('id').single();
 
   if (error) throw error;
@@ -174,8 +170,6 @@ export const updateMemberProfile = async (
       emergency_contact_name: profile.emergencyContactName.trim(),
       emergency_contact_phone: profile.emergencyContactPhone.trim(),
       emergency_contact_relation: profile.emergencyContactRelation.trim(),
-      souvenir_received: profile.souvenirReceived,
-      souvenir_receive_date: profile.souvenirReceiveDate,
       updated_at: new Date().toISOString(),
     })
     .eq('email', email.trim().toLowerCase());
@@ -325,8 +319,6 @@ export const adminCreateMember = async (
     emergency_contact_name: profile.emergencyContactName.trim(),
     emergency_contact_phone: profile.emergencyContactPhone.trim(),
     emergency_contact_relation: profile.emergencyContactRelation.trim(),
-    souvenir_received: profile.souvenirReceived,
-    souvenir_receive_date: profile.souvenirReceiveDate,
     ...adminOnlyColumns(profile),
   });
 
@@ -354,8 +346,6 @@ export const adminUpdateMember = async (
       emergency_contact_name: profile.emergencyContactName.trim(),
       emergency_contact_phone: profile.emergencyContactPhone.trim(),
       emergency_contact_relation: profile.emergencyContactRelation.trim(),
-      souvenir_received: profile.souvenirReceived,
-      souvenir_receive_date: profile.souvenirReceiveDate,
       ...adminOnlyColumns(profile),
       updated_at: new Date().toISOString(),
     })

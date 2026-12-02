@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS water_members (
   emergency_contact_name TEXT,
   emergency_contact_phone TEXT,
   emergency_contact_relation TEXT,
-  souvenir_received BOOLEAN DEFAULT FALSE,
-  souvenir_receive_date TEXT,
+  member_no TEXT DEFAULT '',
+  yearly_records JSONB NOT NULL DEFAULT '{}'::jsonb,
   reset_token TEXT,
   reset_token_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -44,6 +44,19 @@ NOTIFY pgrst, 'reload schema';
 ```
 
 `yearly_records` 格式（key 為民國年）：`{"116": {"feePaid": true, "giftReceived": false}}`
+
+## 刪除舊紀念品欄位（選用，無法復原）
+
+程式自 2026-12 起不再使用 `souvenir_received`、`souvenir_receive_date`，不刪也不影響功能。
+要刪除時，必須在新版網站上線後才能執行，否則舊版儲存會員會失敗。執行前請先備份 `water_members`。
+
+```sql
+ALTER TABLE water_members
+  DROP COLUMN IF EXISTS souvenir_received,
+  DROP COLUMN IF EXISTS souvenir_receive_date;
+
+NOTIFY pgrst, 'reload schema';
+```
 
 ## 開放匿名讀寫政策（與其他資料表一致）
 

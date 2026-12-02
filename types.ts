@@ -239,8 +239,6 @@ export interface MemberProfile {
   emergencyContactName: string;
   emergencyContactPhone: string;
   emergencyContactRelation: string;
-  souvenirReceived: boolean;
-  souvenirReceiveDate: string;
   createdAt?: string;
 }
 

@@ -54,8 +54,6 @@ const MemberProfile: React.FC = () => {
         emergencyContactName: profile.emergencyContactName,
         emergencyContactPhone: profile.emergencyContactPhone,
         emergencyContactRelation: profile.emergencyContactRelation,
-        souvenirReceived: profile.souvenirReceived,
-        souvenirReceiveDate: profile.souvenirReceiveDate,
       };
       setForm(data);
       setDraft(data);

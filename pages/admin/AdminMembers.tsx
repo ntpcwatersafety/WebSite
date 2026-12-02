@@ -38,7 +38,7 @@ const IDENTITY_FROM_LABEL: Record<string, MemberIdentity> = {
 const EXCEL_HEADERS = [
   'Email', '姓名', '行動電話', '縣市', '區域', '詳細地址',
   '身分證字號', '生日(民國)', '身分', '教練證年份(民國)',
-  '緊急聯絡人', '緊急聯絡人電話', '關係', '本年度紀念品', '紀念品領取日期(民國)',
+  '緊急聯絡人', '緊急聯絡人電話', '關係',
 ];
 
 // ── 年度會費／會員禮 ──────────────────────────────────────────
@@ -73,7 +73,6 @@ const emptyProfile = (): MemberProfile => ({
   addressCounty: '', addressDistrict: '', addressDetail: '',
   idNumber: '', birthDate: '', identity: 'member', coachCertYear: '',
   emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelation: '',
-  souvenirReceived: false, souvenirReceiveDate: '',
 });
 
 // ── Excel 範本下載 ────────────────────────────────────────────
@@ -82,7 +81,7 @@ const downloadTemplate = (years: string[]) => {
   const exampleRow = [
     'example@email.com', '王小明', '0912345678', '新北市', '板橋區', '中山路一段1號',
     'A123456789', '800101', '會員', '',
-    '王大明', '0987654321', '父母', '未領取', '',
+    '王大明', '0987654321', '父母',
     '', ...years.flatMap(() => ['未繳', '未領取']),
   ];
   const ws = XLSX.utils.aoa_to_sheet([headers, exampleRow]);
@@ -105,8 +104,6 @@ const exportToExcel = (members: MemberProfile[], years: string[]) => {
     IDENTITY_LABEL[m.identity] || m.identity,
     m.coachCertYear,
     m.emergencyContactName, m.emergencyContactPhone, m.emergencyContactRelation,
-    m.souvenirReceived ? '已領取' : '未領取',
-    m.souvenirReceiveDate,
     m.memberNo || '',
     ...years.flatMap(y => {
       const r = getYearRecord(m, y);
@@ -125,6 +122,7 @@ const exportToExcel = (members: MemberProfile[], years: string[]) => {
 };
 
 // ── row → MemberProfile ───────────────────────────────────────
+// 前 13 欄依位置讀取；舊檔第 14、15 欄（紀念品，已停用）會略過
 const rowToImportProfile = (row: any[]): MemberProfile => ({
   email: String(row[0] || '').trim().toLowerCase(),
   name: String(row[1] || '').trim(),
@@ -139,8 +137,6 @@ const rowToImportProfile = (row: any[]): MemberProfile => ({
   emergencyContactName: String(row[10] || '').trim(),
   emergencyContactPhone: String(row[11] || '').trim().replace(/\D/g, ''),
   emergencyContactRelation: String(row[12] || '').trim(),
-  souvenirReceived: String(row[13] || '').trim() === '已領取',
-  souvenirReceiveDate: String(row[14] || '').trim().replace(/\D/g, ''),
 });
 
 // 會員編號與年度欄位依標題名稱讀取；沒有該欄或儲存格空白時保留原值

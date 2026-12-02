@@ -18,8 +18,6 @@ const emptyForm = (): MemberFormData => ({
   emergencyContactName: '',
   emergencyContactPhone: '',
   emergencyContactRelation: '',
-  souvenirReceived: false,
-  souvenirReceiveDate: '',
 });
 
 const MemberRegister: React.FC = () => {
