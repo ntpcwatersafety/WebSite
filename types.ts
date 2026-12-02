@@ -214,8 +214,18 @@ export interface NavItem {
 
 export type MemberIdentity = 'coach' | 'team' | 'member' | 'new';
 
+/** 單一年度的會費／會員禮紀錄 */
+export interface MemberYearRecord {
+  feePaid: boolean;
+  giftReceived: boolean;
+}
+
 export interface MemberProfile {
   id?: string;
+  /** 會員編號、年度紀錄僅後台可編輯；undefined 表示不更新（或資料庫尚未建立欄位） */
+  memberNo?: string;
+  /** key 為民國年，例如 "116" */
+  yearlyRecords?: Record<string, MemberYearRecord>;
   email: string;
   name: string;
   phone: string;

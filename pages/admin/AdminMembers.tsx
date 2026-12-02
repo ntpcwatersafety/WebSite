@@ -4,7 +4,7 @@ import {
   Plus, Pencil, Trash2, Save, X, Download, Upload,
   RefreshCw, Search, FileSpreadsheet, ChevronUp, ChevronDown, ChevronsUpDown,
 } from 'lucide-react';
-import { MemberIdentity, MemberProfile } from '../../types';
+import { MemberIdentity, MemberProfile, MemberYearRecord } from '../../types';
 import {
   adminCreateMember,
   adminDeleteMember,
@@ -40,10 +40,34 @@ const EXCEL_HEADERS = [
   '緊急聯絡人', '緊急聯絡人電話', '關係', '本年度紀念品', '紀念品領取日期(民國)',
 ];
 
+// ── 年度會費／會員禮 ──────────────────────────────────────────
+const CURRENT_ROC_YEAR = new Date().getFullYear() - 1911;
+const FIRST_RECORD_YEAR = 115;
+const EMPTY_YEAR_RECORD: MemberYearRecord = { feePaid: false, giftReceived: false };
+
+const getYearRecord = (m: MemberProfile, year: string): MemberYearRecord =>
+  ({ ...EMPTY_YEAR_RECORD, ...m.yearlyRecords?.[year] });
+
+// 115 年起到後年，加上資料中已有紀錄的其他年度
+const getRecordYears = (members: MemberProfile[]): string[] => {
+  const years = new Set<string>();
+  for (let y = FIRST_RECORD_YEAR; y <= CURRENT_ROC_YEAR + 2; y++) years.add(String(y));
+  members.forEach(m => Object.keys(m.yearlyRecords || {}).forEach(y => years.add(y)));
+  return [...years].sort((a, b) => Number(a) - Number(b));
+};
+
+// 新欄位一律接在原有欄位之後，舊的 Excel 檔仍可匯入
+const MEMBER_NO_HEADER = '會員編號';
+const getExcelHeaders = (years: string[]) => [
+  ...EXCEL_HEADERS, MEMBER_NO_HEADER,
+  ...years.flatMap(y => [`${y}年度會費`, `${y}年度會員禮`]),
+];
+
 const RELATION_OPTIONS = ['父母', '配偶', '子女', '兄弟姊妹', '朋友', '同事', '其他'];
 
 // ── 空白 form ─────────────────────────────────────────────────
 const emptyProfile = (): MemberProfile => ({
+  memberNo: '', yearlyRecords: {},
   email: '', name: '', phone: '',
   addressCounty: '', addressDistrict: '', addressDetail: '',
   idNumber: '', birthDate: '', identity: 'member', coachCertYear: '',
@@ -52,14 +76,16 @@ const emptyProfile = (): MemberProfile => ({
 });
 
 // ── Excel 範本下載 ────────────────────────────────────────────
-const downloadTemplate = () => {
+const downloadTemplate = (years: string[]) => {
+  const headers = getExcelHeaders(years);
   const exampleRow = [
     'example@email.com', '王小明', '0912345678', '新北市', '板橋區', '中山路一段1號',
     'A123456789', '800101', '會員', '',
     '王大明', '0987654321', '父母', '未領取', '',
+    '', ...years.flatMap(() => ['未繳', '未領取']),
   ];
-  const ws = XLSX.utils.aoa_to_sheet([EXCEL_HEADERS, exampleRow]);
-  ws['!cols'] = EXCEL_HEADERS.map(() => ({ wch: 18 }));
+  const ws = XLSX.utils.aoa_to_sheet([headers, exampleRow]);
+  ws['!cols'] = headers.map(() => ({ wch: 18 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '會員資料');
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -69,7 +95,8 @@ const downloadTemplate = () => {
 };
 
 // ── Excel 匯出 ────────────────────────────────────────────────
-const exportToExcel = (members: MemberProfile[]) => {
+const exportToExcel = (members: MemberProfile[], years: string[]) => {
+  const headers = getExcelHeaders(years);
   const rows = members.map(m => [
     m.email, m.name, m.phone,
     m.addressCounty, m.addressDistrict, m.addressDetail,
@@ -79,9 +106,14 @@ const exportToExcel = (members: MemberProfile[]) => {
     m.emergencyContactName, m.emergencyContactPhone, m.emergencyContactRelation,
     m.souvenirReceived ? '已領取' : '未領取',
     m.souvenirReceiveDate,
+    m.memberNo || '',
+    ...years.flatMap(y => {
+      const r = getYearRecord(m, y);
+      return [r.feePaid ? '已繳' : '未繳', r.giftReceived ? '已領取' : '未領取'];
+    }),
   ]);
-  const ws = XLSX.utils.aoa_to_sheet([EXCEL_HEADERS, ...rows]);
-  ws['!cols'] = EXCEL_HEADERS.map(() => ({ wch: 18 }));
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  ws['!cols'] = headers.map(() => ({ wch: 18 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '會員資料');
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -110,12 +142,103 @@ const rowToImportProfile = (row: any[]): MemberProfile => ({
   souvenirReceiveDate: String(row[14] || '').trim().replace(/\D/g, ''),
 });
 
+// 會員編號與年度欄位依標題名稱讀取；沒有該欄或儲存格空白時保留原值
+const readExtraColumns = (
+  headers: string[], row: any[], existing?: MemberProfile,
+): Pick<MemberProfile, 'memberNo' | 'yearlyRecords'> => {
+  let memberNo = existing?.memberNo || '';
+  const yearlyRecords = { ...existing?.yearlyRecords };
+  headers.forEach((header, i) => {
+    const value = String(row[i] ?? '').trim();
+    if (!value) return;
+    if (header === MEMBER_NO_HEADER) { memberNo = value; return; }
+    const match = header.match(/^(\d{2,3})年度(會費|會員禮)$/);
+    if (!match) return;
+    const [, year, kind] = match;
+    const isFee = kind === '會費';
+    const yes = isFee ? '已繳' : '已領取';
+    const no = isFee ? '未繳' : '未領取';
+    if (value !== yes && value !== no) return;
+    // 原本沒有紀錄又填「未」時不必建立空紀錄
+    if (value === no && !yearlyRecords[year]) return;
+    yearlyRecords[year] = {
+      ...EMPTY_YEAR_RECORD, ...yearlyRecords[year],
+      [isFee ? 'feePaid' : 'giftReceived']: value === yes,
+    };
+  });
+  return { memberNo, yearlyRecords };
+};
+
+// ── 完整資料（唯讀）───────────────────────────────────────────
+const MemberDetail: React.FC<{ member: MemberProfile; years: string[]; onEdit: () => void }> = ({ member: m, years, onEdit }) => {
+  const fields: [string, string | undefined][] = [
+    ['會員編號', m.memberNo],
+    ['姓名', m.name],
+    ['Email', m.email],
+    ['行動電話', m.phone],
+    ['身分證字號', m.idNumber],
+    ['生日（民國）', m.birthDate],
+    ['地址', `${m.addressCounty}${m.addressDistrict}${m.addressDetail}`],
+    ['身分', IDENTITY_LABEL[m.identity] || m.identity],
+    ['教練證年份（民國）', m.coachCertYear],
+    ['緊急聯絡人', m.emergencyContactName],
+    ['緊急聯絡人電話', m.emergencyContactPhone],
+    ['關係', m.emergencyContactRelation],
+    ['本年度紀念品', m.souvenirReceived ? '已領取' : '未領取'],
+    ['紀念品領取日期', m.souvenirReceiveDate],
+  ];
+  return (
+    <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="font-semibold text-gray-800">會員資料</h3>
+        <button onClick={onEdit} title="編輯" className="rounded p-1.5 text-blue-600 hover:bg-blue-100">
+          <Pencil size={16} />
+        </button>
+      </div>
+      <dl className="grid gap-3 md:grid-cols-3">
+        {fields.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs font-medium text-gray-500">{label}</dt>
+            <dd className="break-words text-sm text-gray-900">{value || '—'}</dd>
+          </div>
+        ))}
+      </dl>
+      {m.yearlyRecords && (
+        <div className="mt-4 border-t border-slate-200 pt-3">
+          <p className="mb-2 text-xs font-medium text-gray-500">年度紀錄</p>
+          <div className="grid gap-2 md:grid-cols-3">
+            {years.map(y => {
+              const r = getYearRecord(m, y);
+              return (
+                <div key={y} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-medium">{y}年</span>
+                  <StatusBadge on={r.feePaid}>{r.feePaid ? '已繳會費' : '未繳會費'}</StatusBadge>
+                  <StatusBadge on={r.giftReceived}>{r.giftReceived ? '已領會員禮' : '未領會員禮'}</StatusBadge>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const StatusBadge: React.FC<{ on: boolean; children: React.ReactNode }> = ({ on, children }) => (
+  <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${on ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+    {children}
+  </span>
+);
+
 // ── 主元件 ────────────────────────────────────────────────────
 const AdminMembers: React.FC = () => {
   const { showToast } = useToast();
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
+  const [filterYear, setFilterYear] = useState(String(CURRENT_ROC_YEAR));
+  const [filterFeePaid, setFilterFeePaid] = useState(false);
+  const [filterGiftReceived, setFilterGiftReceived] = useState(false);
   const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
   const [draft, setDraft] = useState<MemberProfile>(emptyProfile());
   const [initPassword, setInitPassword] = useState('');
@@ -148,10 +271,18 @@ const AdminMembers: React.FC = () => {
 
   useEffect(() => { load(); }, [load]);
 
+  // 資料庫是否已新增會員編號／年度紀錄欄位（見 docs/MEMBER_SQL.md）
+  const schemaReady = members.every(m => m.memberNo !== undefined && m.yearlyRecords !== undefined);
+  const recordYears = getRecordYears(members);
+
+  const kw = keyword.trim().toLowerCase();
   const filtered = members.filter(m => {
-    if (!keyword) return true;
-    const kw = keyword.toLowerCase();
+    const record = getYearRecord(m, filterYear);
+    if (filterFeePaid && !record.feePaid) return false;
+    if (filterGiftReceived && !record.giftReceived) return false;
+    if (!kw) return true;
     return (
+      (m.memberNo || '').toLowerCase().includes(kw) ||
       m.name.toLowerCase().includes(kw) ||
       m.email.toLowerCase().includes(kw) ||
       m.phone.includes(kw) ||
@@ -159,19 +290,29 @@ const AdminMembers: React.FC = () => {
     );
   });
 
+  const isSearching = !!kw || filterFeePaid || filterGiftReceived;
+  const onlyMatch = isSearching && filtered.length === 1 ? filtered[0] : null;
+
   const sorted = sortKey
     ? [...filtered].sort((a, b) => {
         const av = String((a as any)[sortKey] ?? '');
         const bv = String((b as any)[sortKey] ?? '');
-        return sortDir === 'asc' ? av.localeCompare(bv, 'zh-TW') : bv.localeCompare(av, 'zh-TW');
+        const diff = av.localeCompare(bv, 'zh-TW', { numeric: sortKey === 'memberNo' });
+        return sortDir === 'asc' ? diff : -diff;
       })
     : filtered;
 
   const setField = <K extends keyof MemberProfile>(k: K, v: MemberProfile[K]) =>
     setDraft(prev => ({ ...prev, [k]: v }));
 
+  const setYearField = (year: string, field: keyof MemberYearRecord, checked: boolean) =>
+    setDraft(prev => ({
+      ...prev,
+      yearlyRecords: { ...prev.yearlyRecords, [year]: { ...getYearRecord(prev, year), [field]: checked } },
+    }));
+
   const openAdd = () => {
-    setDraft(emptyProfile());
+    setDraft(schemaReady ? emptyProfile() : { ...emptyProfile(), memberNo: undefined, yearlyRecords: undefined });
     setInitPassword('');
     setEditorMode('add');
   };
@@ -229,6 +370,7 @@ const AdminMembers: React.FC = () => {
       const wb = XLSX.read(buf, { type: 'array' });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const rows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1 });
+      const headers = Array.from(rows[0] || [], h => String(h ?? '').trim());
       const dataRows = rows.slice(1).filter(r => r.some(c => c !== '' && c != null));
 
       let created = 0; let updated = 0; let errors = 0;
@@ -237,6 +379,7 @@ const AdminMembers: React.FC = () => {
         if (!profile.email || !profile.name) { errors++; continue; }
         try {
           const existing = members.find(m => m.email === profile.email);
+          if (schemaReady) Object.assign(profile, readExtraColumns(headers, row, existing));
           if (existing?.id) {
             await adminUpdateMember(existing.id, profile);
             updated++;
@@ -265,7 +408,7 @@ const AdminMembers: React.FC = () => {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-gray-800">會員管理</h2>
         <div className="flex flex-wrap gap-2">
-          <button onClick={downloadTemplate} className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+          <button onClick={() => downloadTemplate(recordYears)} className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
             <FileSpreadsheet size={15} />範本下載
           </button>
           <button onClick={() => fileInputRef.current?.click()} disabled={importing}
@@ -273,7 +416,7 @@ const AdminMembers: React.FC = () => {
             <Upload size={15} />{importing ? '匯入中...' : 'Excel 匯入'}
           </button>
           <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-          <button onClick={() => exportToExcel(filtered)} disabled={filtered.length === 0}
+          <button onClick={() => exportToExcel(filtered, recordYears)} disabled={filtered.length === 0}
             className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50">
             <Download size={15} />Excel 匯出
           </button>
@@ -286,12 +429,32 @@ const AdminMembers: React.FC = () => {
         </div>
       </div>
 
+      {!loading && !schemaReady && (
+        <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          「會員編號」與「年度紀錄」尚未啟用，請先到 Supabase 執行 docs/MEMBER_SQL.md 的新增欄位 SQL，再按「重新整理」。
+        </p>
+      )}
+
       {/* ── 搜尋 ──────────────────────────────── */}
-      <div className="relative mb-4 max-w-xs">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="relative w-full max-w-xs">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input value={keyword} onChange={e => setKeyword(e.target.value)}
-          placeholder="搜尋姓名、Email、電話…"
+          placeholder="搜尋會員編號、姓名、Email、電話…"
           className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm outline-none focus:border-cyan-500" />
+      </div>
+        <select value={filterYear} onChange={e => setFilterYear(e.target.value)} disabled={!schemaReady} aria-label="年度"
+          className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm outline-none focus:border-cyan-500 disabled:opacity-50">
+          {recordYears.map(y => <option key={y} value={y}>{y}年度</option>)}
+        </select>
+        <label className="inline-flex items-center gap-1.5 text-sm text-gray-700">
+          <input type="checkbox" checked={filterFeePaid} disabled={!schemaReady} onChange={e => setFilterFeePaid(e.target.checked)} />
+          已繳年度會費
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-sm text-gray-700">
+          <input type="checkbox" checked={filterGiftReceived} disabled={!schemaReady} onChange={e => setFilterGiftReceived(e.target.checked)} />
+          已領取會員禮
+        </label>
       </div>
 
       {/* ── 新增/編輯表單 ─────────────────────── */}
@@ -303,6 +466,12 @@ const AdminMembers: React.FC = () => {
           </div>
           <form onSubmit={handleSave}>
             <div className="grid gap-3 md:grid-cols-3">
+              {/* 會員編號 */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-gray-600">會員編號</label>
+                <input value={draft.memberNo || ''} disabled={!schemaReady} onChange={e => setField('memberNo', e.target.value)}
+                  className={`${inputCls} disabled:bg-gray-100`} placeholder="可留空" />
+              </div>
               {/* Email */}
               <div className="space-y-1">
                 <label className="text-xs font-medium text-gray-600">Email *</label>
@@ -404,6 +573,30 @@ const AdminMembers: React.FC = () => {
                 <MemberDatePicker value={draft.souvenirReceiveDate} onChange={v => setField('souvenirReceiveDate', v)} placeholder="選填" />
               </div>
             </div>
+            {/* 年度紀錄 */}
+            {schemaReady && (
+              <div className="mt-4">
+                <p className="mb-1 text-xs font-medium text-gray-600">年度紀錄</p>
+                <div className="grid gap-2 md:grid-cols-3">
+                  {recordYears.map(y => {
+                    const r = getYearRecord(draft, y);
+                    return (
+                      <div key={y} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded border border-slate-300 bg-white px-3 py-2 text-sm">
+                        <span className="font-medium">{y}年</span>
+                        <label className="inline-flex items-center gap-1.5">
+                          <input type="checkbox" checked={r.feePaid} onChange={e => setYearField(y, 'feePaid', e.target.checked)} />
+                          繳會費
+                        </label>
+                        <label className="inline-flex items-center gap-1.5">
+                          <input type="checkbox" checked={r.giftReceived} onChange={e => setYearField(y, 'giftReceived', e.target.checked)} />
+                          領取會員禮
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="mt-4 flex gap-2">
               <button type="submit" disabled={saving}
                 className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:bg-gray-300">
@@ -418,6 +611,11 @@ const AdminMembers: React.FC = () => {
         </div>
       )}
 
+      {/* ── 搜尋到唯一一筆：直接顯示完整資料 ──── */}
+      {!loading && !editorMode && onlyMatch && (
+        <MemberDetail member={onlyMatch} years={recordYears} onEdit={() => openEdit(onlyMatch)} />
+      )}
+
       {/* ── 列表 ──────────────────────────────── */}
       {loading ? (
         <p className="py-8 text-center text-gray-400">載入中…</p>
@@ -426,7 +624,7 @@ const AdminMembers: React.FC = () => {
           <p className="mb-2 text-sm text-gray-500">共 {filtered.length} 位會員</p>
           {sortKey && (
             <p className="mb-2 text-xs text-blue-500">
-              依「{{'name':'姓名','email':'Email','phone':'電話','identity':'身分','birthDate':'生日','emergencyContactName':'緊急聯絡人','souvenirReceived':'紀念品'}[sortKey]}」{sortDir === 'asc' ? '↑ 升冪' : '↓ 降冪'}排序
+              依「{{'memberNo':'會員編號','name':'姓名','email':'Email','phone':'電話','identity':'身分','birthDate':'生日','emergencyContactName':'緊急聯絡人','souvenirReceived':'紀念品'}[sortKey]}」{sortDir === 'asc' ? '↑ 升冪' : '↓ 降冪'}排序
               <button className="underline" onClick={() => setSortKey('')}>清除</button>
             </p>
           )}
@@ -435,6 +633,7 @@ const AdminMembers: React.FC = () => {
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600">
                   {([
+                    { key: 'memberNo',         label: '會員編號' },
                     { key: 'name',             label: '姓名' },
                     { key: 'email',            label: 'Email' },
                     { key: 'phone',            label: '電話' },
@@ -457,15 +656,17 @@ const AdminMembers: React.FC = () => {
                       </span>
                     </th>
                   ))}
+                  <th className="whitespace-nowrap px-3 py-2">{filterYear}年度</th>
                   <th className="px-3 py-2 text-center">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {sorted.length === 0 ? (
-                  <tr><td colSpan={8} className="py-8 text-center text-gray-400">尚無會員資料</td></tr>
+                  <tr><td colSpan={10} className="py-8 text-center text-gray-400">尚無會員資料</td></tr>
                 ) : sorted.map(m => (
                   <tr key={m.id} className="hover:bg-gray-50">
-                    <td className="px-3 py-2 font-medium">{m.name}</td>
+                    <td className="px-3 py-2 text-gray-600">{m.memberNo}</td>
+                    <td className="whitespace-nowrap px-3 py-2 font-medium">{m.name}</td>
                     <td className="px-3 py-2 text-gray-600">{m.email}</td>
                     <td className="px-3 py-2 text-gray-600">{m.phone}</td>
                     <td className="px-3 py-2">
@@ -479,6 +680,12 @@ const AdminMembers: React.FC = () => {
                       <span className={`rounded-full px-2 py-0.5 text-xs ${m.souvenirReceived ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
                         {m.souvenirReceived ? '已領取' : '未領取'}
                       </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex gap-1">
+                        <StatusBadge on={getYearRecord(m, filterYear).feePaid}>會費</StatusBadge>
+                        <StatusBadge on={getYearRecord(m, filterYear).giftReceived}>會員禮</StatusBadge>
+                      </div>
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex justify-center gap-1">

@@ -31,6 +31,20 @@ CREATE TABLE IF NOT EXISTS water_members (
 );
 ```
 
+## 新增會員編號與年度紀錄欄位（2026-12）
+
+只新增欄位，不會更動既有資料，可重複執行。執行前後台會顯示提示並停用這些欄位，其他功能不受影響。
+
+```sql
+ALTER TABLE water_members
+  ADD COLUMN IF NOT EXISTS member_no TEXT DEFAULT '',
+  ADD COLUMN IF NOT EXISTS yearly_records JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+NOTIFY pgrst, 'reload schema';
+```
+
+`yearly_records` 格式（key 為民國年）：`{"116": {"feePaid": true, "giftReceived": false}}`
+
 ## 開放匿名讀寫政策（與其他資料表一致）
 
 ```sql

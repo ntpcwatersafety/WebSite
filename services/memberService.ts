@@ -45,6 +45,9 @@ export const logoutMember = () => {
 // ── DB row → MemberProfile ────────────────────────────────────
 const rowToProfile = (row: any): MemberProfile => ({
   id: row.id,
+  // 資料庫尚未新增欄位時為 undefined，後台據此提示並停用
+  memberNo: 'member_no' in row ? row.member_no || '' : undefined,
+  yearlyRecords: 'yearly_records' in row ? row.yearly_records || {} : undefined,
   email: row.email,
   name: row.name || '',
   phone: row.phone || '',
@@ -282,6 +285,12 @@ export const getAllMembers = async (): Promise<MemberProfile[]> => {
   return (data || []).map(rowToProfile);
 };
 
+// 僅後台寫入的欄位；undefined 不送出，避免覆蓋既有資料
+const adminOnlyColumns = (profile: MemberProfile) => ({
+  ...(profile.memberNo !== undefined && { member_no: profile.memberNo.trim() }),
+  ...(profile.yearlyRecords !== undefined && { yearly_records: profile.yearlyRecords }),
+});
+
 // ── 後台：新增會員（含初始密碼）────────────────────────────────
 export const adminCreateMember = async (
   profile: MemberProfile,
@@ -318,6 +327,7 @@ export const adminCreateMember = async (
     emergency_contact_relation: profile.emergencyContactRelation.trim(),
     souvenir_received: profile.souvenirReceived,
     souvenir_receive_date: profile.souvenirReceiveDate,
+    ...adminOnlyColumns(profile),
   });
 
   if (error) throw error;
@@ -346,6 +356,7 @@ export const adminUpdateMember = async (
       emergency_contact_relation: profile.emergencyContactRelation.trim(),
       souvenir_received: profile.souvenirReceived,
       souvenir_receive_date: profile.souvenirReceiveDate,
+      ...adminOnlyColumns(profile),
       updated_at: new Date().toISOString(),
     })
     .eq('id', id);
